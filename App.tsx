@@ -118,11 +118,11 @@ export default function App() {
   };
 
   return (
-    <div className="w-full h-screen relative bg-gradient-to-b from-black via-[#001a0d] to-[#0a2f1e]">
+    <div className="w-full h-screen relative bg-gradient-to-b from-[#061124] via-[#0c2a36] to-[#14243a]">
       <ErrorBoundary>
         <Canvas
           dpr={[1, 2]}
-          camera={{ position: [0, 4, 20], fov: 45 }}
+          camera={{ position: [0, 3.2, 25.5], fov: 45 }}
           gl={{ antialias: false, stencil: false, alpha: false }}
           shadows
         >
@@ -133,7 +133,7 @@ export default function App() {
       </ErrorBoundary>
       
       <Loader 
-        containerStyles={{ background: '#000' }} 
+        containerStyles={{ background: '#061124' }}
         innerStyles={{ width: '300px', height: '10px', background: '#333' }}
         barStyles={{ background: '#D4AF37', height: '10px' }}
         dataStyles={{ color: '#D4AF37', fontFamily: 'Cinzel' }}

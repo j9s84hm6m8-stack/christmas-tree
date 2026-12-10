@@ -17,7 +17,6 @@ export const GestureController: React.FC<GestureControllerProps> = ({
   onTwoHandsDetected,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const handLandmarkerRef = useRef<HandLandmarker | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const animationFrameIdRef = useRef<number | null>(null);
@@ -25,9 +24,9 @@ export const GestureController: React.FC<GestureControllerProps> = ({
   const isMountedRef = useRef(true);
 
   const [isCameraActive, setIsCameraActive] = useState(false);
+  const [isHandDetected, setIsHandDetected] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [gestureStatus, setGestureStatus] = useState<string>("正在启动摄像头...");
-  const [handPos, setHandPos] = useState<{ x: number; y: number } | null>(null);
+  const [gestureStatus, setGestureStatus] = useState<string>("正在启动手势识别...");
 
   const lastModeRef = useRef<TreeMode>(currentMode);
   const onModeChangeRef = useRef(onModeChange);
@@ -49,60 +48,6 @@ export const GestureController: React.FC<GestureControllerProps> = ({
     onTwoHandsDetectedRef.current = onTwoHandsDetected;
   }, [onModeChange, onHandPosition, onTwoHandsDetected]);
 
-  // Draw a single hand without clearing canvas
-  const drawSingleHandSkeleton = (
-    landmarks: any[],
-    ctx: CanvasRenderingContext2D,
-    canvas: HTMLCanvasElement
-  ) => {
-    const connections = [
-      [0, 1], [1, 2], [2, 3], [3, 4],
-      [0, 5], [5, 6], [6, 7], [7, 8],
-      [0, 9], [9, 10], [10, 11], [11, 12],
-      [0, 13], [13, 14], [14, 15], [15, 16],
-      [0, 17], [17, 18], [18, 19], [19, 20],
-      [5, 9], [9, 13], [13, 17],
-    ];
-
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#D4AF37';
-    connections.forEach(([start, end]) => {
-      const startPoint = landmarks[start];
-      const endPoint = landmarks[end];
-      ctx.beginPath();
-      ctx.moveTo(startPoint.x * canvas.width, startPoint.y * canvas.height);
-      ctx.lineTo(endPoint.x * canvas.width, endPoint.y * canvas.height);
-      ctx.stroke();
-    });
-
-    landmarks.forEach((landmark) => {
-      const x = landmark.x * canvas.width;
-      const y = landmark.y * canvas.height;
-      ctx.beginPath();
-      ctx.arc(x, y, 3, 0, 2 * Math.PI);
-      ctx.fillStyle = '#228B22';
-      ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 0.5;
-      ctx.stroke();
-    });
-  };
-
-  const drawAllHands = (allLandmarks: any[][]) => {
-    if (!canvasRef.current || !videoRef.current) return;
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    canvas.width = videoRef.current.videoWidth;
-    canvas.height = videoRef.current.videoHeight;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    allLandmarks.forEach((landmarks) => {
-      drawSingleHandSkeleton(landmarks, ctx, canvas);
-    });
-  };
-
   const detectGesture = useCallback((landmarks: any[]) => {
     const wrist = landmarks[0];
     const palmCenterX =
@@ -110,7 +55,6 @@ export const GestureController: React.FC<GestureControllerProps> = ({
     const palmCenterY =
       (landmarks[0].y + landmarks[5].y + landmarks[9].y + landmarks[13].y + landmarks[17].y) / 5;
 
-    setHandPos({ x: palmCenterX, y: palmCenterY });
     if (onHandPositionRef.current) {
       onHandPositionRef.current(palmCenterX, palmCenterY, true);
     }
@@ -158,7 +102,7 @@ export const GestureController: React.FC<GestureControllerProps> = ({
         }
       }
     } else {
-      setGestureStatus("识别手势中...");
+      setGestureStatus("已识别手势");
       openFrames.current = 0;
       closedFrames.current = 0;
     }
@@ -178,26 +122,20 @@ export const GestureController: React.FC<GestureControllerProps> = ({
           const result = landmarker.detectForVideo(video, performance.now());
 
           if (result.landmarks && result.landmarks.length > 0) {
+            setIsHandDetected(true);
             const twoHandsDetected = result.landmarks.length >= 2;
             if (onTwoHandsDetectedRef.current) {
               onTwoHandsDetectedRef.current(twoHandsDetected);
             }
-            drawAllHands(result.landmarks);
             detectGesture(result.landmarks[0]);
           } else {
-            setGestureStatus("等待手势...");
-            setHandPos(null);
+            setIsHandDetected(false);
+            setGestureStatus("手势已开启 · 等待手势");
             if (onHandPositionRef.current) {
               onHandPositionRef.current(0.5, 0.5, false);
             }
             if (onTwoHandsDetectedRef.current) {
               onTwoHandsDetectedRef.current(false);
-            }
-            if (canvasRef.current) {
-              const ctx = canvasRef.current.getContext('2d');
-              if (ctx) {
-                ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
-              }
             }
             openFrames.current = Math.max(0, openFrames.current - 1);
             closedFrames.current = Math.max(0, closedFrames.current - 1);
@@ -227,7 +165,20 @@ export const GestureController: React.FC<GestureControllerProps> = ({
       videoRef.current.srcObject = null;
     }
     setIsCameraActive(false);
+    setIsHandDetected(false);
+    if (onHandPositionRef.current) {
+      onHandPositionRef.current(0.5, 0.5, false);
+    }
+    if (onTwoHandsDetectedRef.current) {
+      onTwoHandsDetectedRef.current(false);
+    }
   }, []);
+
+  const handlePauseCamera = useCallback(() => {
+    stopWebcam();
+    setCameraError(null);
+    setGestureStatus("手势已暂停");
+  }, [stopWebcam]);
 
   const startWebcam = useCallback(async () => {
     setCameraError(null);
@@ -272,7 +223,7 @@ export const GestureController: React.FC<GestureControllerProps> = ({
           return;
         }
         setIsCameraActive(true);
-        setGestureStatus(handLandmarkerRef.current ? "等待手势..." : "摄像头已开 · 加载模型中...");
+        setGestureStatus(handLandmarkerRef.current ? "手势已开启 · 等待手势" : "手势模型加载中...");
         startPredictionLoop();
       }
     } catch (err: any) {
@@ -363,63 +314,47 @@ export const GestureController: React.FC<GestureControllerProps> = ({
   }, [startWebcam, stopWebcam]);
 
   return (
-    <div className="absolute top-6 right-[8%] z-50 flex flex-col items-end pointer-events-auto">
-      {/* Camera Preview Frame */}
-      <div className="relative w-[18.75vw] min-w-[200px] h-[14.0625vw] min-h-[150px] border-2 border-[#D4AF37] rounded-lg overflow-hidden shadow-[0_0_20px_rgba(212,175,55,0.3)] bg-black">
-        {/* Decorative Lines */}
-        <div className="absolute inset-0 border border-[#F5E6BF]/20 m-1 rounded-sm z-10 pointer-events-none"></div>
+    <div className="absolute bottom-10 left-10 z-50 flex items-center pointer-events-auto">
+      {/* Hidden video element kept offscreen for continuous MediaPipe frame decoding */}
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        aria-hidden="true"
+        className="fixed -left-[9999px] top-0 w-[320px] h-[240px] opacity-0 pointer-events-none"
+      />
 
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          className={`w-full h-full object-cover transform -scale-x-100 transition-opacity duration-500 ${
-            isCameraActive ? 'opacity-100' : 'opacity-0'
+      {/* Minimal transparent gesture status pill */}
+      <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-full border border-[#D4AF37]/55 bg-transparent backdrop-blur-sm">
+        <span
+          className={`w-2 h-2 rounded-full shrink-0 ${
+            isCameraActive
+              ? isHandDetected
+                ? 'bg-[#D4AF37] shadow-[0_0_8px_#D4AF37]'
+                : 'bg-emerald-400 animate-pulse'
+              : 'bg-white/30'
           }`}
         />
-
-        {/* Canvas for hand skeleton overlay */}
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 w-full h-full object-cover transform -scale-x-100 pointer-events-none z-20"
-        />
-
-        {/* Hand Position Indicator */}
-        {handPos && (
-          <div
-            className="absolute w-2 h-2 bg-[#D4AF37] rounded-full border border-white pointer-events-none z-20"
-            style={{
-              left: `${(1 - handPos.x) * 100}%`,
-              top: `${handPos.y * 100}%`,
-              transform: 'translate(-50%, -50%)',
-            }}
-          />
-        )}
-
-        {/* Fallback overlay when camera is inactive or errored */}
-        {!isCameraActive && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-3 text-center bg-black/80">
-            <p className="text-[11px] leading-snug text-[#F5E6BF] mb-2">
-              {cameraError || gestureStatus}
-            </p>
-            <button
-              type="button"
-              onClick={startWebcam}
-              className="px-3 py-1 text-[11px] text-[#D4AF37] border border-[#D4AF37] rounded hover:bg-[#D4AF37] hover:text-black transition-colors cursor-pointer"
-            >
-              {cameraError ? "重试开启摄像头" : "开启摄像头"}
-            </button>
-          </div>
-        )}
-
-        {/* Live status badge when camera is active */}
-        {isCameraActive && (
-          <div className="absolute bottom-1.5 left-1.5 right-1.5 z-30 flex justify-center pointer-events-none">
-            <span className="px-2 py-0.5 text-[10px] text-[#F5E6BF] bg-black/65 border border-[#D4AF37]/40 rounded backdrop-blur-sm truncate">
-              {gestureStatus}
-            </span>
-          </div>
+        <span className="text-xs font-serif text-[#F5E6BF] whitespace-nowrap">
+          {cameraError || gestureStatus}
+        </span>
+        {isCameraActive ? (
+          <button
+            type="button"
+            onClick={handlePauseCamera}
+            className="ml-1 px-2 py-0.5 text-[11px] text-[#D4AF37]/90 border border-[#D4AF37]/40 rounded-full hover:bg-[#D4AF37]/20 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            暂停
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={startWebcam}
+            className="ml-1 px-2 py-0.5 text-[11px] text-[#D4AF37] border border-[#D4AF37]/60 rounded-full hover:bg-[#D4AF37] hover:text-black transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {cameraError ? "重试" : "开启"}
+          </button>
         )}
       </div>
     </div>

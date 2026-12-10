@@ -227,7 +227,7 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ mode, onToggle, onPhotosUp
       </header>
 
       {/* Right Bottom Action Area */}
-      <div className="absolute bottom-8 right-8 flex flex-col items-end gap-4 pointer-events-auto">
+      <div className="absolute bottom-10 right-10 flex flex-col items-end gap-4 pointer-events-auto">
         
         {/* Hidden file input */}
         <input
@@ -243,7 +243,7 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ mode, onToggle, onPhotosUp
         {isSharedView && (
           <button
             onClick={handleCreateMine}
-            className="group px-6 py-3 border-2 border-[#D4AF37] bg-black/70 backdrop-blur-md overflow-hidden transition-all duration-500 hover:shadow-[0_0_30px_#D4AF37] hover:border-[#fff] hover:bg-[#D4AF37]/20"
+            className="group px-6 py-2.5 border border-[#D4AF37]/80 bg-transparent backdrop-blur-sm overflow-hidden transition-all duration-300 hover:shadow-[0_0_24px_rgba(212,175,55,0.45)] hover:border-[#F5E6BF] hover:bg-[#D4AF37]/15 cursor-pointer"
           >
             <span className="relative z-10 font-serif text-base md:text-lg text-[#D4AF37] tracking-[0.1em] group-hover:text-white transition-colors whitespace-nowrap">
               制作我的圣诞树
@@ -258,7 +258,7 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ mode, onToggle, onPhotosUp
             {!hasPhotos && (
               <button
                 onClick={handleUploadClick}
-                className="group px-6 py-3 border-2 border-[#D4AF37] bg-black/70 backdrop-blur-md overflow-hidden transition-all duration-500 hover:shadow-[0_0_30px_#D4AF37] hover:border-[#fff] hover:bg-[#D4AF37]/20"
+                className="group px-6 py-2.5 border border-[#D4AF37]/80 bg-transparent backdrop-blur-sm overflow-hidden transition-all duration-300 hover:shadow-[0_0_24px_rgba(212,175,55,0.45)] hover:border-[#F5E6BF] hover:bg-[#D4AF37]/15 cursor-pointer"
               >
                 <span className="relative z-10 font-serif text-base md:text-lg text-[#D4AF37] tracking-[0.1em] group-hover:text-white transition-colors whitespace-nowrap">
                   上传照片
@@ -272,7 +272,7 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ mode, onToggle, onPhotosUp
                 <button
                   onClick={handleShare}
                   disabled={isSharing}
-                  className="group px-6 py-3 border-2 border-[#D4AF37] bg-black/70 backdrop-blur-md overflow-hidden transition-all duration-500 hover:shadow-[0_0_30px_#D4AF37] hover:border-[#fff] hover:bg-[#D4AF37]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="group px-6 py-2.5 border border-[#D4AF37]/80 bg-transparent backdrop-blur-sm overflow-hidden transition-all duration-300 hover:shadow-[0_0_24px_rgba(212,175,55,0.45)] hover:border-[#F5E6BF] hover:bg-[#D4AF37]/15 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <span className="relative z-10 font-serif text-base md:text-lg text-[#D4AF37] tracking-[0.1em] group-hover:text-white transition-colors whitespace-nowrap">
                     {uploadProgress || (isSharing ? '生成中...' : '生成分享链接')}
@@ -286,7 +286,7 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ mode, onToggle, onPhotosUp
 
             {/* Share Link Display - Show after link is generated */}
             {shareLink && (
-              <div className="bg-black/80 backdrop-blur-md border-2 border-[#D4AF37] p-4 max-w-sm">
+              <div className="bg-black/25 backdrop-blur-md border border-[#D4AF37]/70 p-4 max-w-sm">
                 <p className="text-[#F5E6BF] font-serif text-sm mb-2">分享链接已生成</p>
                 <div className="flex items-center gap-2 mb-2">
                   <input
@@ -312,12 +312,6 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ mode, onToggle, onPhotosUp
           </>
         )}
       </div>
-
-      {/* Decorative Corners */}
-      <div className="absolute top-8 left-8 w-16 h-16 border-t-2 border-l-2 border-[#D4AF37] opacity-50"></div>
-      <div className="absolute top-8 right-8 w-16 h-16 border-t-2 border-r-2 border-[#D4AF37] opacity-50"></div>
-      <div className="absolute bottom-8 left-8 w-16 h-16 border-b-2 border-l-2 border-[#D4AF37] opacity-50"></div>
-      <div className="absolute bottom-8 right-8 w-16 h-16 border-b-2 border-r-2 border-[#D4AF37] opacity-50"></div>
     </div>
   );
 };
