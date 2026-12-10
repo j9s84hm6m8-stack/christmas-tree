@@ -1,70 +1,150 @@
 <!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Grand Luxury Interactive Christmas Tree</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-      @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&display=swap');
-      
-      body, html {
-        margin: 0;
-        padding: 0;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        background-color: #020402; /* Deepest Green/Black */
-      }
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#c6d4e1" />
+  <title>圣诞祝福树 · Merry Christmas</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #233e36;
+      background: #c6d4e1;
+    }
 
-      /* Photo overlay animations */
-      @keyframes fadeIn {
-        from {
-          opacity: 0;
-        }
-        to {
-          opacity: 1;
-        }
-      }
+    *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      touch-action: none;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
 
-      @keyframes scaleIn {
-        from {
-          transform: scale(0.8);
-          opacity: 0;
-        }
-        to {
-          transform: scale(1);
-          opacity: 1;
-        }
-      }
+    button, input, textarea { font: inherit; }
+    button { color: inherit; cursor: pointer; touch-action: manipulation; }
+    button:disabled { cursor: default; opacity: .62; }
+    :focus-visible { outline: 2px solid #a74348; outline-offset: 3px; }
 
-      .animate-fade-in {
-        animation: fadeIn 0.3s ease-out;
-      }
+    .tree-app { position: relative; width: 100%; height: 100vh; height: 100dvh; touch-action: none; }
+    .overlay { position: absolute; inset: 0; pointer-events: none; text-align: center; }
 
-      .animate-scale-in {
-        animation: scaleIn 0.4s ease-out;
-      }
-    </style>
-  <script type="importmap">
-{
-  "imports": {
-    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
-    "react/": "https://aistudiocdn.com/react@^19.2.0/",
-    "react": "https://aistudiocdn.com/react@^19.2.0",
-    "@react-three/fiber": "https://aistudiocdn.com/@react-three/fiber@^9.4.0",
-    "three": "https://aistudiocdn.com/three@^0.181.2",
-    "@react-three/postprocessing": "https://aistudiocdn.com/@react-three/postprocessing@^3.0.4",
-    "@react-three/drei": "https://aistudiocdn.com/@react-three/drei@^10.7.7",
-    "postprocessing": "https://aistudiocdn.com/postprocessing@^6.38.0",
-    "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm"
-  }
-}
-</script>
-<link rel="stylesheet" href="/index.css">
+    .tree-heading {
+      position: absolute;
+      inset: max(20px, calc(env(safe-area-inset-top) + 12px)) 12px auto;
+    }
+
+    .tree-heading h1 {
+      margin: 0;
+      font: italic 500 clamp(2rem, 8vw, 4.2rem)/1.04 "Palatino Linotype", Georgia, serif;
+      color: #28463a;
+      text-shadow: 0 2px 18px #f5fcfb;
+    }
+
+    .tree-toolbar {
+      position: absolute;
+      inset: auto max(10px, env(safe-area-inset-right))
+        max(9px, calc(env(safe-area-inset-bottom) + 5px)) max(10px, env(safe-area-inset-left));
+      color: #253e35;
+      text-shadow: 0 1px 8px #fff;
+    }
+
+    .tree-hint { margin: 0 0 4px; font-size: clamp(.72rem, 3.4vw, .91rem); }
+    .tree-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
+    .blessing-count, .write-shortcut {
+      border: 1px solid #55766c65;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: .78rem;
+      background: #f8fffcac;
+      white-space: nowrap;
+    }
+
+    .write-shortcut { min-height: 44px; pointer-events: auto; background: #ffffff3b; font-weight: 650; }
+    .write-shortcut:hover { background: #ffffffc4; }
+    .tree-notice { min-height: 1em; margin: 1px 0 0; font-size: .7rem; }
+    .scene-error { position: absolute; top: 42%; width: 100%; text-align: center; padding: 12px; }
+
+    .gift-dialog {
+      position: fixed;
+      inset: 0;
+      width: min(28rem, calc(100% - 28px));
+      max-width: none;
+      max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);
+      padding: 0;
+      border: 1px solid #d8bd88;
+      border-radius: 18px;
+      color: #273b33;
+      background: #fffbef;
+      box-shadow: 0 20px 65px #172f3055;
+      overflow: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+    }
+
+    .gift-dialog::backdrop { background: #213c43a3; backdrop-filter: blur(4px); }
+    .gift-card {
+      position: relative;
+      padding: clamp(19px, 6vw, 34px);
+      background: radial-gradient(ellipse at 10% 0, #f7e6c4, transparent 64%), #fffbef;
+      border-top: 5px solid #983a40;
+    }
+
+    .card-heading { border-bottom: 1px solid #d8bd88; padding-bottom: 13px; margin-bottom: 16px; }
+    .gift-number { margin: 0 0 6px; color: #8c423e; font-size: .75rem; letter-spacing: .08em; }
+    .card-heading h2 { margin: 0; font-size: clamp(1.25rem, 5.5vw, 1.7rem); font-family: Georgia, "Songti SC", SimSun, serif; }
+    .card-heading h2:focus { outline: none; }
+    .blessing-message { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.85; margin: 20px 0; }
+    .blessing-signature { display: grid; gap: 4px; text-align: right; overflow-wrap: anywhere; }
+    .blessing-signature time { font-size: .78rem; color: #606b5c; }
+    .card-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+    .card-actions button {
+      min-height: 44px;
+      padding: 7px 13px;
+      border: 1px solid #ab8c64;
+      border-radius: 7px;
+      background: transparent;
+    }
+
+    .card-actions .primary { color: #fff8e9; background: #8d343c; border-color: #8d343c; font-weight: 650; }
+    .card-actions .primary:hover { background: #722b31; }
+    .blessing-form { display: grid; gap: 7px; }
+    .blessing-form label { font-size: .84rem; font-weight: 650; }
+    .blessing-form input, .blessing-form textarea {
+      display: block;
+      width: 100%;
+      min-height: 44px;
+      padding: 9px 10px;
+      resize: vertical;
+      border: 1px solid #ceb995;
+      border-radius: 8px;
+      color: #273b33;
+      background: #fffdf7;
+      font-size: 16px;
+      line-height: 1.45;
+      -webkit-user-select: text;
+      user-select: text;
+      touch-action: pan-y;
+    }
+
+    .blessing-form .card-actions { margin-top: 10px; }
+    .message-count { text-align: right; font-size: .7rem; color: #656b60; }
+    .card-status, .card-error { margin: 4px 0 0; font-size: .8rem; }
+    .card-error { color: #9c242f; }
+
+    @media (max-height: 500px) {
+      .tree-heading { top: max(6px, env(safe-area-inset-top)); }
+      .tree-heading h1 { font-size: 1.8rem; }
+      .tree-toolbar { bottom: max(3px, env(safe-area-inset-bottom)); }
+    }
+  </style>
 </head>
-  <body>
-    <div id="root"></div>
+<body>
+  <div id="root"></div>
   <script type="module" src="/index.tsx"></script>
 </body>
 </html>

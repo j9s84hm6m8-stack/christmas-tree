@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { TreeMode } from '../types';
 import { branchRadius, CROWN_BASE, CROWN_HEIGHT, scatterPosition } from './Foliage';
+import { GIFT_COUNT } from '../blessings';
 
 const BALL_COUNT = 110;
 const LIGHT_COUNT = 220;
-const GIFT_COUNT = 14;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 const ballColors = ['#e8bd73', '#be2f45', '#f5e9d0', '#eac690', '#bd3548', '#bed3e2'].map(
@@ -45,26 +45,38 @@ function makeTreeDecorations(count: number, light: boolean) {
 }
 
 function makeGifts() {
-  return Array.from({ length: GIFT_COUNT }, (_, i) => {
-    const ring = Math.floor(i / 7);
-    const angle = (i % 7) * Math.PI * 2 / 7 + ring * 0.44;
-    const radius = 1.68 + ring * 1.26 + Math.random() * 0.17;
-    const width = 0.63 + Math.random() * 0.47;
-    const height = 0.41 + Math.random() * 0.42;
-    const depth = 0.54 + Math.random() * 0.38;
+  return Array.from({ length: GIFT_COUNT }, (_, slot) => {
+    const inner = slot >= 12;
+    const angle = slot === 0 ? Math.PI / 2 : Math.PI / 2 + (inner
+      ? (slot - 12 + 0.5) * Math.PI / 3
+      : slot * Math.PI / 6);
+    const radius = inner ? 2.55 : 4.45 + Math.random() * 0.23;
+    const width = slot === 0 ? 1.16 : 0.70 + Math.random() * 0.35;
+    const height = slot === 0 ? 0.86 : 0.51 + Math.random() * 0.22;
+    const depth = slot === 0 ? 0.91 : 0.61 + Math.random() * 0.23;
     return {
-      chaos: sampleChaos(17),
       target: new THREE.Vector3(Math.cos(angle) * radius, height / 2, Math.sin(angle) * radius),
       size: new THREE.Vector3(width, height, depth),
       yaw: angle + Math.random() * 0.48,
-      color: giftColors[i % giftColors.length],
-      ribbon: ribbonColors[i % ribbonColors.length],
-      phase: Math.random() * Math.PI * 2,
+      color: slot === 0 ? new THREE.Color('#ffd584') : giftColors[(slot - 1) % giftColors.length],
+      ribbon: slot === 0 ? new THREE.Color('#b51e36') : ribbonColors[(slot - 1) % ribbonColors.length],
+      phase: slot * GOLDEN_ANGLE,
     };
   });
 }
 
-export function Ornaments({ mode }: { mode: TreeMode }) {
+type GiftPointer = ThreeEvent<PointerEvent>;
+
+interface OrnamentsProps {
+  mode: TreeMode;
+  filledSlots: ReadonlySet<number>;
+  interactive: boolean;
+  beginTap: (event: GiftPointer, slot: number) => void;
+  finishTap: (event: GiftPointer, slot: number) => boolean;
+  onGiftSelect: (slot: number) => void;
+}
+
+export function Ornaments({ mode, filledSlots, interactive, beginTap, finishTap, onGiftSelect }: OrnamentsProps) {
   const trunk = useRef<THREE.Mesh>(null);
   const barkGeometry = useRef<THREE.CylinderGeometry>(null);
   const balls = useRef<THREE.InstancedMesh>(null);
@@ -73,8 +85,16 @@ export function Ornaments({ mode }: { mode: TreeMode }) {
   const boxes = useRef<THREE.InstancedMesh>(null);
   const ribbonsX = useRef<THREE.InstancedMesh>(null);
   const ribbonsZ = useRef<THREE.InstancedMesh>(null);
+  const bows = useRef<THREE.InstancedMesh>(null);
+  const giftHits = useRef<THREE.InstancedMesh>(null);
+  const giftGroup = useRef<THREE.Group>(null);
   const progress = useRef(mode === TreeMode.FORMED ? 1 : 0);
   const dummy = useMemo(() => new THREE.Object3D(), []);
+  const giftPoint = useMemo(() => new THREE.Vector3(), []);
+  const partOffset = useMemo(() => new THREE.Vector3(), []);
+  const groupInverse = useMemo(() => new THREE.Matrix4(), []);
+  const floatingEuler = useMemo(() => new THREE.Euler(), []);
+  const facingCamera = useMemo(() => new THREE.Quaternion(), []);
   const lightColor = useMemo(() => new THREE.Color(), []);
   const baubles = useMemo(() => makeTreeDecorations(BALL_COUNT, false), []);
   const fairyLights = useMemo(() => makeTreeDecorations(LIGHT_COUNT, true), []);
@@ -107,14 +127,16 @@ export function Ornaments({ mode }: { mode: TreeMode }) {
     paint(balls.current, baubles.map(({ color }) => color));
     paint(lights.current, fairyLights.map(({ color }) => color));
     lights.current?.instanceColor?.setUsage(THREE.DynamicDrawUsage);
-    paint(boxes.current, gifts.map(({ color }) => color));
+    boxes.current?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    giftHits.current?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const ribbons = gifts.map(({ ribbon }) => ribbon);
     paint(ribbonsX.current, ribbons);
     paint(ribbonsZ.current, ribbons);
+    paint(bows.current, [...ribbons, ...ribbons]);
     caps.current?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }, [baubles, fairyLights, gifts]);
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, camera, size }, delta) => {
     const time = clock.elapsedTime;
     progress.current = THREE.MathUtils.damp(progress.current, mode === TreeMode.FORMED ? 1 : 0, 2.3, delta);
     const formed = THREE.MathUtils.smoothstep(progress.current, 0, 1);
@@ -166,28 +188,98 @@ export function Ornaments({ mode }: { mode: TreeMode }) {
     const boxMesh = boxes.current;
     const ribbonXMesh = ribbonsX.current;
     const ribbonZMesh = ribbonsZ.current;
-    if (boxMesh && ribbonXMesh && ribbonZMesh) {
-      gifts.forEach((gift, i) => {
-        dummy.position.lerpVectors(gift.chaos, gift.target, formed);
-        dummy.position.y += 0.4 * Math.sin(time + gift.phase) * scattered;
-        dummy.rotation.set(scattered * time * 0.32, gift.yaw + scattered * time * 0.48, 0);
-        dummy.scale.copy(gift.size);
-        dummy.updateMatrix();
-        boxMesh.setMatrixAt(i, dummy.matrix);
+    const bowMesh = bows.current;
+    const hitMesh = giftHits.current;
+    const group = giftGroup.current;
+    if (!boxMesh || !ribbonXMesh || !ribbonZMesh || !bowMesh || !hitMesh || !group) return;
 
-        const { x, y, z } = gift.size;
-        dummy.scale.set(x + 0.013, y + 0.017, z * 0.20);
+    const aspect = size.width / Math.max(size.height, 1);
+    const columns = aspect < 0.9 ? 3 : 6;
+    const rows = GIFT_COUNT / columns;
+    const mainColumn = Math.floor((columns - 1) / 2);
+    const perspective = camera as THREE.PerspectiveCamera;
+    const tangent = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2));
+    const distance = THREE.MathUtils.clamp(camera.position.length() * 0.57, 11, 26);
+    const halfSpan = Math.min(0.96, 1.2 / Math.max(0.1, aspect));
+    const verticalSpan = 0.69;
+    group.updateWorldMatrix(true, false);
+    groupInverse.copy(group.matrixWorld).invert();
+
+    gifts.forEach((gift, slot) => {
+      // Offset each row subtly while keeping a separate touch area for each gift.
+      const index = slot === 0 ? mainColumn : slot === mainColumn ? 0 : slot;
+      const row = Math.floor(index / columns);
+      const col = index % columns;
+      const filled = filledSlots.has(slot);
+      const float = Math.sin(time * 0.95 + gift.phase);
+      const depth = distance + Math.sin(gift.phase) * 1.35;
+      const halfHeight = depth * tangent;
+      const cellW = 2 * halfHeight * aspect * halfSpan / columns;
+      const cellH = 2 * halfHeight * verticalSpan / rows;
+      giftPoint.set(
+        (col - (columns - 1) / 2 + (row % 2 ? 0.08 : -0.08)) * cellW,
+        ((rows - 1) / 2 - row + float * (filled ? 0.075 : 0.04)) * cellH,
+        -depth,
+      ).applyMatrix4(camera.matrixWorld).applyMatrix4(groupInverse);
+      dummy.position.lerpVectors(giftPoint, gift.target, formed);
+      floatingEuler.set(0.08 * float, 0.52 * Math.sin(time * 0.55 + gift.phase) + 0.25, 0.1 * float);
+      facingCamera.setFromEuler(floatingEuler).premultiply(camera.quaternion);
+      dummy.rotation.set(0, gift.yaw, 0);
+      dummy.quaternion.slerp(facingCamera, scattered);
+
+      const { x, y, z } = gift.size;
+      const openScale = Math.min(1.2, cellW * 0.64 / Math.max(x, z), cellH * 0.71 / (y + 0.29));
+      const scale = THREE.MathUtils.lerp(1, openScale, scattered);
+      dummy.scale.set(x * scale, y * scale, z * scale);
+      dummy.updateMatrix();
+      boxMesh.setMatrixAt(slot, dummy.matrix);
+      boxMesh.setColorAt(slot, lightColor.copy(gift.color).multiplyScalar(
+        filled ? 1 + scattered * (slot === 0 ? 0.56 : 0.29) : 1 - scattered * 0.22,
+      ));
+
+      dummy.scale.set((x + 0.013) * scale, (y + 0.017) * scale, z * 0.20 * scale);
+      dummy.updateMatrix();
+      ribbonXMesh.setMatrixAt(slot, dummy.matrix);
+      dummy.scale.set(x * 0.20 * scale, (y + 0.020) * scale, (z + 0.013) * scale);
+      dummy.updateMatrix();
+      ribbonZMesh.setMatrixAt(slot, dummy.matrix);
+
+      // Match the animated ribbon and bow with the same per-instance touch volume.
+      partOffset.set(0, 0.08 * scale, 0).applyQuaternion(dummy.quaternion);
+      dummy.position.add(partOffset);
+      dummy.scale.set((x + 0.055) * scale, (y + 0.2) * scale, (z + 0.055) * scale);
+      dummy.updateMatrix();
+      hitMesh.setMatrixAt(slot, dummy.matrix);
+      dummy.position.sub(partOffset);
+
+      dummy.scale.set(0.13 * scale, 0.083 * scale, 0.105 * scale);
+      for (let loop = 0; loop < 2; loop++) {
+        const side = loop === 0 ? -1 : 1;
+        partOffset.set(side * 0.12 * scale, (y / 2 + 0.07) * scale, 0).applyQuaternion(dummy.quaternion);
+        dummy.position.add(partOffset);
+        dummy.rotateZ(side * 0.28);
         dummy.updateMatrix();
-        ribbonXMesh.setMatrixAt(i, dummy.matrix);
-        dummy.scale.set(x * 0.20, y + 0.020, z + 0.013);
-        dummy.updateMatrix();
-        ribbonZMesh.setMatrixAt(i, dummy.matrix);
-      });
-      boxMesh.instanceMatrix.needsUpdate = true;
-      ribbonXMesh.instanceMatrix.needsUpdate = true;
-      ribbonZMesh.instanceMatrix.needsUpdate = true;
+        bowMesh.setMatrixAt(slot + loop * GIFT_COUNT, dummy.matrix);
+        dummy.rotateZ(-side * 0.28);
+        dummy.position.sub(partOffset);
+      }
+    });
+    for (const mesh of [boxMesh, ribbonXMesh, ribbonZMesh, bowMesh, hitMesh]) {
+      mesh.instanceMatrix.needsUpdate = true;
     }
+    if (boxMesh.instanceColor) boxMesh.instanceColor.needsUpdate = true;
+    if (interactive) hitMesh.computeBoundingSphere();
   });
+
+  function giftDown(event: GiftPointer) {
+    event.stopPropagation();
+    if (event.instanceId !== undefined) beginTap(event, event.instanceId);
+  }
+
+  function giftUp(event: GiftPointer) {
+    event.stopPropagation();
+    if (event.instanceId !== undefined && finishTap(event, event.instanceId)) onGiftSelect(event.instanceId);
+  }
 
   return (
     <>
@@ -207,18 +299,29 @@ export function Ornaments({ mode }: { mode: TreeMode }) {
         <sphereGeometry args={[1, 8, 6]} />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
-      <instancedMesh ref={boxes} args={[undefined, undefined, GIFT_COUNT]} frustumCulled={false}>
-        <boxGeometry />
-        <meshStandardMaterial roughness={0.53} metalness={0.18} />
-      </instancedMesh>
-      <instancedMesh ref={ribbonsX} args={[undefined, undefined, GIFT_COUNT]} frustumCulled={false}>
-        <boxGeometry />
-        <meshStandardMaterial roughness={0.36} metalness={0.43} />
-      </instancedMesh>
-      <instancedMesh ref={ribbonsZ} args={[undefined, undefined, GIFT_COUNT]} frustumCulled={false}>
-        <boxGeometry />
-        <meshStandardMaterial roughness={0.36} metalness={0.43} />
-      </instancedMesh>
+      <group ref={giftGroup}>
+        <instancedMesh ref={boxes} args={[undefined, undefined, GIFT_COUNT]} frustumCulled={false}>
+          <boxGeometry />
+          <meshStandardMaterial roughness={0.46} metalness={0.28} />
+        </instancedMesh>
+        <instancedMesh ref={ribbonsX} args={[undefined, undefined, GIFT_COUNT]} frustumCulled={false}>
+          <boxGeometry />
+          <meshStandardMaterial roughness={0.36} metalness={0.43} />
+        </instancedMesh>
+        <instancedMesh ref={ribbonsZ} args={[undefined, undefined, GIFT_COUNT]} frustumCulled={false}>
+          <boxGeometry />
+          <meshStandardMaterial roughness={0.36} metalness={0.43} />
+        </instancedMesh>
+        <instancedMesh ref={bows} args={[undefined, undefined, GIFT_COUNT * 2]} frustumCulled={false}>
+          <torusGeometry args={[1, 0.19, 6, 14]} />
+          <meshStandardMaterial roughness={0.39} metalness={0.43} />
+        </instancedMesh>
+        <instancedMesh ref={giftHits} args={[undefined, undefined, GIFT_COUNT]} frustumCulled={false}
+          onPointerDown={interactive ? giftDown : undefined} onPointerUp={interactive ? giftUp : undefined}>
+          <boxGeometry />
+          <meshBasicMaterial colorWrite={false} depthWrite={false} />
+        </instancedMesh>
+      </group>
     </>
   );
 }
