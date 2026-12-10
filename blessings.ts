@@ -15,7 +15,7 @@ export interface GiftBlessing {
 export const INITIAL_BLESSING: GiftBlessing = {
   slot: 0,
   title: '给来到树下的你',
-  message: '愿这个圣诞，灯火照着你回家的路，热茶暖着你的手。谢谢你来到这棵小树下，愿新的一年，有人和你分享寻常日子的欢喜，也有人陪你走过下雪的夜晚。',
+  message: '圣诞快乐！愿你始终走在自己的轨道上，不急着赶路，去感受，去快乐，这比什么都重要。',
   from: '种下这棵树的人',
   createdAt: '2026-12-25T00:00:00+08:00',
   locked: true,
