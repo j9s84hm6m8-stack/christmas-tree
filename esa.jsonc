@@ -1,0 +1,10 @@
+{
+  "name": "digital-christmas-tree",
+  "entry": "./edge/index.ts",
+  "installCommand": "npm install",
+  "buildCommand": "npm run build",
+  "assets": {
+    "directory": "./dist",
+    "notFoundStrategy": "singlePageApplication"
+  }
+}
