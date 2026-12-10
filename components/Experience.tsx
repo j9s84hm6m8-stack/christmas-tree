@@ -57,8 +57,8 @@ export function Experience({ mode, handPosition, uploadedPhotos, twoHandsDetecte
 
   return (
     <>
-      <color attach="background" args={['#061124']} />
-      <fogExp2 attach="fog" args={['#091a2a', 0.015]} />
+      <color attach="background" args={['#c6d4e1']} />
+      <fogExp2 attach="fog" args={['#c6d4e1', 0.010]} />
       <OrbitControls
         ref={controlsRef}
         target={[0, CAMERA_TARGET_Y, 0]}
@@ -94,8 +94,8 @@ export function Experience({ mode, handPosition, uploadedPhotos, twoHandsDetecte
       </group>
 
       <EffectComposer enableNormalPass={false} multisampling={0}>
-        <Bloom luminanceThreshold={0.85} mipmapBlur intensity={1.15} radius={0.62} />
-        <Vignette eskil={false} offset={0.1} darkness={0.45} />
+        <Bloom luminanceThreshold={0.92} mipmapBlur intensity={0.95} radius={0.62} />
+        <Vignette eskil={false} offset={0.1} darkness={0.22} />
       </EffectComposer>
     </>
   );

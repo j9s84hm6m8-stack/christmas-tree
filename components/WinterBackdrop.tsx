@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
-const PARTICLE_COUNT = 1200;
+const PARTICLE_COUNT = 2400;
 const SKY_RADIUS = 130;
 const SNOW_HEIGHT = 27;
 
@@ -16,31 +16,45 @@ const skyVertex = `
 `;
 
 const skyFragment = `
-  uniform float uTime;
   uniform vec3 uZenith;
-  uniform vec3 uTeal;
-  uniform vec3 uAurora;
+  uniform vec3 uMidSky;
   uniform vec3 uHorizon;
+  uniform vec3 uMist;
+  uniform vec3 uFarRidge;
+  uniform vec3 uNearRidge;
   varying vec3 vDirection;
+
+  float ridge(float yaw) {
+    return 0.018 * sin(3.0 * yaw)
+      + 0.026 * abs(sin(5.0 * yaw + 0.3))
+      + 0.011 * abs(sin(9.0 * yaw - 0.7))
+      + 0.004 * sin(19.0 * yaw);
+  }
 
   void main() {
     vec3 direction = normalize(vDirection);
     float elevation = direction.y;
     float yaw = atan(direction.z, direction.x);
-    vec3 color = mix(uHorizon, uTeal, smoothstep(-0.28, 0.18, elevation));
-    color = mix(color, uZenith, smoothstep(0.17, 0.57, elevation));
-    color = mix(color, uZenith * 0.55, 0.73 * (1.0 - smoothstep(-0.74, -0.15, elevation)));
 
-    float fold = 0.18 + 0.09 * sin(yaw * 2.0 + uTime * 0.058)
-      + 0.033 * sin(yaw * 5.0 - uTime * 0.077);
-    float band = (elevation - fold) * 9.5;
-    float curtain = exp(-band * band);
-    float wisps = 0.51 + 0.24 * sin(yaw * 11.0 + elevation * 21.0 + uTime * 0.12)
-      + 0.12 * sin(yaw * 27.0 + elevation * 57.0);
-    float rim = (elevation - fold - 0.11) * 15.0;
-    float ribbon = exp(-rim * rim);
-    color = mix(color, uAurora * 1.65, curtain * wisps * 0.63);
-    color += vec3(0.008, 0.019, 0.028) * ribbon * wisps;
+    vec3 color = mix(uHorizon, uMidSky, smoothstep(0.005, 0.28, elevation));
+    color = mix(color, uZenith, smoothstep(0.20, 0.67, elevation));
+    color = mix(color, uMist, 1.0 - smoothstep(-0.19, -0.018, elevation));
+
+    float cloudHeight = 0.23 + 0.038 * sin(yaw * 3.0) + 0.018 * sin(yaw * 7.0);
+    float cloudDistance = (elevation - cloudHeight) * 12.0;
+    float cloud = exp(-cloudDistance * cloudDistance);
+    float wisps = 0.55 + 0.25 * sin(yaw * 5.0 + elevation * 18.0)
+      + 0.14 * sin(yaw * 13.0 - elevation * 32.0);
+    color = mix(color, uHorizon, cloud * wisps * 0.21);
+
+    float farPeak = 0.024 + 1.35 * ridge(yaw);
+    float nearPeak = -0.005 + 0.8 * ridge(yaw + 1.4);
+    float haze = smoothstep(-0.09, 0.038, elevation);
+    float farSilhouette = 1.0 - smoothstep(farPeak - 0.004, farPeak + 0.003, elevation);
+    float nearSilhouette = 1.0 - smoothstep(nearPeak - 0.004, nearPeak + 0.003, elevation);
+    color = mix(color, uFarRidge, farSilhouette * haze * 0.70);
+    color = mix(color, uNearRidge, nearSilhouette * haze * 0.80);
+
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
   }
@@ -49,7 +63,7 @@ const skyFragment = `
 const particlesVertex = `
   uniform float uTime;
   uniform float uPointScale;
-  uniform bool uSnow;
+  uniform vec3 uSnowColor;
   attribute vec3 aMotion;
   varying vec3 vColor;
   varying float vOpacity;
@@ -58,28 +72,20 @@ const particlesVertex = `
     float seed = aMotion.x;
     float phase = aMotion.y;
     vec3 p = position;
-    if (uSnow) {
-      p.y = mod(p.y - uTime * aMotion.z, ${SNOW_HEIGHT.toFixed(1)});
-      p.x += sin(uTime * (0.35 + 0.45 * seed) + phase) * (0.27 + 0.6 * seed);
-      p.z += cos(uTime * 0.45 + phase + p.y * 0.17) * 0.45;
-    }
+    p.y = mod(p.y - uTime * aMotion.z, ${SNOW_HEIGHT.toFixed(1)});
+    p.x += sin(uTime * (0.35 + 0.45 * seed) + phase) * (0.27 + 0.6 * seed);
+    p.z += cos(uTime * 0.45 + phase + p.y * 0.17) * 0.45;
 
     vec4 viewPosition = modelViewMatrix * vec4(p, 1.0);
     float depth = -viewPosition.z;
     gl_Position = projectionMatrix * viewPosition;
-    if (uSnow) {
-      float flakeSize = 0.035 + 0.125 * seed * seed;
-      gl_PointSize = clamp(flakeSize * uPointScale / max(0.1, depth), 1.0, 17.0);
-      float heightFade = smoothstep(0.08, 1.5, p.y) * (1.0 - smoothstep(24.0, 27.0, p.y));
-      float depthFade = smoothstep(2.0, 7.5, depth) * (1.0 - smoothstep(45.0, 73.0, depth));
-      vOpacity = heightFade * depthFade * (0.31 + 0.31 * seed);
-      vColor = mix(vec3(0.44, 0.66, 0.83), vec3(0.88, 0.93, 1.0), seed);
-    } else {
-      gl_PointSize = clamp((0.12 + 0.45 * seed * seed) * uPointScale / max(0.1, depth), 1.0, 9.0);
-      float twinkle = 0.65 + 0.35 * sin(uTime * aMotion.z + phase);
-      vOpacity = (0.21 + 0.66 * seed) * twinkle;
-      vColor = mix(vec3(0.51, 0.72, 1.0), vec3(1.0, 0.83, 0.62), seed);
-    }
+    float flakeSize = 0.035 + 0.125 * seed * seed;
+    gl_PointSize = clamp(flakeSize * uPointScale / max(0.1, depth), 1.0, 17.0);
+    float heightFade = smoothstep(0.08, 1.5, p.y)
+      * (1.0 - smoothstep(${(SNOW_HEIGHT - 3).toFixed(1)}, ${SNOW_HEIGHT.toFixed(1)}, p.y));
+    float depthFade = smoothstep(2.0, 7.5, depth) * (1.0 - smoothstep(45.0, 73.0, depth));
+    vOpacity = heightFade * depthFade * (0.43 + 0.41 * seed);
+    vColor = mix(uSnowColor, vec3(1.0), seed);
   }
 `;
 
@@ -105,53 +111,50 @@ const groundVertex = `
 `;
 
 const groundFragment = `
+  uniform vec3 uSnow;
+  uniform vec3 uSnowShade;
+  uniform vec3 uWarmSnow;
   varying vec2 vGround;
 
   void main() {
-    float radius = length(vGround);
-    float edge = 1.0 - smoothstep(4.5, 17.5, radius);
-    float warmth = exp(-0.09 * dot(vGround, vGround));
-    float contact = exp(-radius * radius * 0.68);
-    float ripples = sin(vGround.x * 3.2 + vGround.y * 1.5) * cos(vGround.y * 3.8 - vGround.x);
+    float distanceSquared = dot(vGround, vGround);
+    float radius = sqrt(distanceSquared);
+    float groundFade = 1.0 - smoothstep(13.0, 60.0, radius);
+    float warmth = exp(-0.075 * distanceSquared);
+    float contact = exp(-0.85 * distanceSquared);
+    float drifts = 0.5 + 0.5 * sin(vGround.x * 0.65 + vGround.y * 0.32)
+      * cos(vGround.y * 0.58 - vGround.x * 0.24);
     float grain = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) - 0.5;
-    vec3 color = mix(vec3(0.024, 0.069, 0.104), vec3(0.185, 0.147, 0.089), warmth);
-    color *= 1.0 - 0.47 * contact;
-    color += (ripples * 0.005 + grain * 0.012) * edge;
-    gl_FragColor = vec4(color, edge * 0.97);
+    vec3 color = mix(uSnow, uSnowShade, drifts * 0.6);
+    color = mix(color, uWarmSnow, warmth);
+    color *= 1.0 - 0.25 * contact;
+    color += grain * 0.012;
+    gl_FragColor = vec4(color, groundFade);
     #include <colorspace_fragment>
   }
 `;
 
-function NightParticles({ snow }: { snow: boolean }) {
+function Snowfall() {
   const material = useRef<THREE.ShaderMaterial>(null);
   const uniforms = useMemo(() => ({
     uTime: { value: 0 },
     uPointScale: { value: 1 },
-    uSnow: { value: snow },
-  }), [snow]);
+    uSnowColor: { value: new THREE.Color('#f2f7fc') },
+  }), []);
   const { positions, motion } = useMemo(() => {
     const positions = new Float32Array(PARTICLE_COUNT * 3);
     const motion = new Float32Array(PARTICLE_COUNT * 3);
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const offset = i * 3;
-      if (snow) {
-        positions[offset] = (Math.random() - 0.5) * 69;
-        positions[offset + 1] = Math.random() * SNOW_HEIGHT;
-        positions[offset + 2] = (Math.random() - 0.5) * 69;
-      } else {
-        const angle = Math.random() * Math.PI * 2;
-        const elevation = THREE.MathUtils.lerp(-0.19, 1, Math.random());
-        const radius = 117 * Math.sqrt(1 - elevation * elevation);
-        positions[offset] = radius * Math.cos(angle);
-        positions[offset + 1] = 6 + 117 * elevation;
-        positions[offset + 2] = radius * Math.sin(angle);
-      }
+      positions[offset] = (Math.random() - 0.5) * 69;
+      positions[offset + 1] = Math.random() * SNOW_HEIGHT;
+      positions[offset + 2] = (Math.random() - 0.5) * 69;
       motion[offset] = Math.random();
       motion[offset + 1] = Math.random() * Math.PI * 2;
-      motion[offset + 2] = (snow ? 0.48 : 0.3) + Math.random() * (snow ? 1.05 : 0.95);
+      motion[offset + 2] = 0.48 + Math.random() * 1.05;
     }
     return { positions, motion };
-  }, [snow]);
+  }, []);
 
   useFrame(({ clock, gl, size, camera }) => {
     if (!material.current) return;
@@ -161,46 +164,45 @@ function NightParticles({ snow }: { snow: boolean }) {
   });
 
   return (
-    <points frustumCulled={false} renderOrder={snow ? 3 : -2}>
+    <points frustumCulled={false} renderOrder={3}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         <bufferAttribute attach="attributes-aMotion" args={[motion, 3]} />
       </bufferGeometry>
       <shaderMaterial ref={material} uniforms={uniforms} vertexShader={particlesVertex}
-        fragmentShader={particlesFragment} transparent depthWrite={false}
-        blending={THREE.AdditiveBlending} />
+        fragmentShader={particlesFragment} transparent depthWrite={false} />
     </points>
   );
 }
 
 export function WinterBackdrop() {
-  const skyMaterial = useRef<THREE.ShaderMaterial>(null);
   const skyUniforms = useMemo(() => ({
-    uTime: { value: 0 },
-    uZenith: { value: new THREE.Color('#061124') },
-    uTeal: { value: new THREE.Color('#0c2a36') },
-    uAurora: { value: new THREE.Color('#10343a') },
-    uHorizon: { value: new THREE.Color('#14243a') },
+    uZenith: { value: new THREE.Color('#798ea6') },
+    uMidSky: { value: new THREE.Color('#a2b4c5') },
+    uHorizon: { value: new THREE.Color('#dde6ee') },
+    uMist: { value: new THREE.Color('#c6d4e1') },
+    uFarRidge: { value: new THREE.Color('#aebdca') },
+    uNearRidge: { value: new THREE.Color('#edf2f5') },
   }), []);
-
-  useFrame(({ clock }) => {
-    if (skyMaterial.current) skyMaterial.current.uniforms.uTime.value = clock.elapsedTime;
-  });
+  const groundUniforms = useMemo(() => ({
+    uSnow: { value: new THREE.Color('#dce5ed') },
+    uSnowShade: { value: new THREE.Color('#cfd9e2') },
+    uWarmSnow: { value: new THREE.Color('#efeae0') },
+  }), []);
 
   return (
     <>
       <mesh position={[0, 6, 0]} renderOrder={-3} frustumCulled={false}>
         <sphereGeometry args={[SKY_RADIUS, 40, 24]} />
-        <shaderMaterial ref={skyMaterial} uniforms={skyUniforms} vertexShader={skyVertex}
+        <shaderMaterial uniforms={skyUniforms} vertexShader={skyVertex}
           fragmentShader={skyFragment} side={THREE.BackSide} depthWrite={false} depthTest={false} />
       </mesh>
-      <NightParticles snow={false} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={-1}>
-        <planeGeometry args={[36, 36]} />
-        <shaderMaterial vertexShader={groundVertex} fragmentShader={groundFragment}
-          transparent depthWrite={false} side={THREE.DoubleSide} forceSinglePass />
+        <planeGeometry args={[120, 120]} />
+        <shaderMaterial uniforms={groundUniforms} vertexShader={groundVertex} fragmentShader={groundFragment}
+          transparent depthWrite={false} />
       </mesh>
-      <NightParticles snow />
+      <Snowfall />
     </>
   );
 }
