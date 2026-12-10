@@ -67,6 +67,11 @@ const particlesVertex = `
   attribute vec3 aMotion;
   varying vec3 vColor;
   varying float vOpacity;
+  varying vec2 vRotation;
+  varying float vCrystalDetail;
+  varying float vFern;
+  varying float vCrystal;
+  varying float vPointSize;
 
   void main() {
     float seed = aMotion.x;
@@ -79,12 +84,25 @@ const particlesVertex = `
     vec4 viewPosition = modelViewMatrix * vec4(p, 1.0);
     float depth = -viewPosition.z;
     gl_Position = projectionMatrix * viewPosition;
-    float flakeSize = 0.035 + 0.125 * seed * seed;
-    gl_PointSize = clamp(flakeSize * uPointScale / max(0.1, depth), 1.0, 17.0);
+
+    float crystal = step(0.52, seed);
+    vCrystal = crystal;
+    float crystalSize = mix(0.46, 0.72, (seed - 0.52) / 0.48);
+    float dotSize = 0.035 + 0.125 * seed * seed;
+    float viewSize = mix(dotSize, crystalSize, crystal);
+    gl_PointSize = clamp(viewSize * uPointScale / max(0.1, depth), 1.0, 34.0);
+    vPointSize = gl_PointSize;
+
+    float spin = (0.12 + 0.14 * seed) * (phase < 3.14159265 ? -1.0 : 1.0);
+    float angle = phase + uTime * spin;
+    vRotation = vec2(cos(angle), sin(angle));
+    vCrystalDetail = crystal * smoothstep(6.0, 14.0, vPointSize);
+    vFern = step(0.5, fract(phase * 1.27323954));
+
     float heightFade = smoothstep(0.08, 1.5, p.y)
       * (1.0 - smoothstep(${(SNOW_HEIGHT - 3).toFixed(1)}, ${SNOW_HEIGHT.toFixed(1)}, p.y));
     float depthFade = smoothstep(2.0, 7.5, depth) * (1.0 - smoothstep(45.0, 73.0, depth));
-    vOpacity = heightFade * depthFade * (0.43 + 0.41 * seed);
+    vOpacity = heightFade * depthFade * mix(0.43 + 0.41 * seed, 0.94, vCrystalDetail);
     vColor = mix(uSnowColor, vec3(1.0), seed);
   }
 `;
@@ -92,10 +110,56 @@ const particlesVertex = `
 const particlesFragment = `
   varying vec3 vColor;
   varying float vOpacity;
+  varying vec2 vRotation;
+  varying float vCrystalDetail;
+  varying float vFern;
+  varying float vCrystal;
+  varying float vPointSize;
+
+  float segmentDistance(vec2 p, vec2 start, vec2 end) {
+    vec2 arm = end - start;
+    vec2 offset = p - start;
+    return length(offset - arm * clamp(dot(offset, arm) / dot(arm, arm), 0.0, 1.0));
+  }
+
+  float crystalGlow(vec2 p, float radius) {
+    vec2 rotated = vec2(dot(p, vRotation), dot(p, vec2(-vRotation.y, vRotation.x)));
+    // Mirror each 60-degree sector onto the upper half of one arm.
+    const float sector = 1.04719755;
+    float angle = atan(abs(rotated.y), max(abs(rotated.x), 0.00001));
+    float folded = abs(mod(angle + 0.5 * sector, sector) - 0.5 * sector);
+    vec2 arm = radius * vec2(cos(folded), sin(folded));
+
+    float spine = length(vec2(max(arm.x - 0.84, 0.0), arm.y)) - 0.031;
+    float innerBranch = segmentDistance(arm, vec2(0.33, 0.0),
+      mix(vec2(0.52, 0.145), vec2(0.55, 0.195), vFern)) - 0.023;
+    float outerBranch = segmentDistance(arm, vec2(0.57, 0.0),
+      mix(vec2(0.72, 0.10), vec2(0.75, 0.14), vFern)) - 0.020;
+    float core = abs(dot(arm, vec2(0.8660254, 0.5)) - 0.15) - 0.024;
+    float distanceToIce = min(min(spine, core), min(innerBranch, outerBranch));
+
+    float aa = 1.0 / vPointSize;
+    float ice = 1.0 - smoothstep(-aa, aa, distanceToIce);
+    float halo = 1.0 - smoothstep(aa, 0.10 + aa, distanceToIce);
+    return ice + 0.18 * halo * (1.0 - ice);
+  }
+
+  float softGlow(float radius, float crystal) {
+    float softness = mix(3.5, 10.0, crystal);
+    return exp(-softness * radius * radius) * (1.0 - smoothstep(0.6, 1.0, radius));
+  }
 
   void main() {
-    float r = length(gl_PointCoord * 2.0 - 1.0);
-    float glow = exp(-3.5 * r * r) * (1.0 - smoothstep(0.6, 1.0, r));
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    float radius = length(p);
+    float glow;
+    if (vCrystalDetail > 0.0) {
+      // Give subpixel branches a compact, soft silhouette as they recede.
+      float distantGlow = softGlow(radius, 1.0);
+      glow = mix(distantGlow, crystalGlow(p, radius), vCrystalDetail);
+    } else {
+      glow = softGlow(radius, vCrystal);
+    }
     gl_FragColor = vec4(vColor, vOpacity * glow);
     #include <colorspace_fragment>
   }
@@ -149,7 +213,7 @@ function Snowfall() {
       positions[offset] = (Math.random() - 0.5) * 69;
       positions[offset + 1] = Math.random() * SNOW_HEIGHT;
       positions[offset + 2] = (Math.random() - 0.5) * 69;
-      motion[offset] = Math.random();
+      motion[offset] = (i + Math.random()) / PARTICLE_COUNT;
       motion[offset + 1] = Math.random() * Math.PI * 2;
       motion[offset + 2] = 0.48 + Math.random() * 1.05;
     }
